@@ -1,11 +1,31 @@
-const VERSION='b4d3f38414692f69', BASE='/ascend-study/', SHELL=["/ascend-study/assets/app-CQTC753L.js","/ascend-study/assets/app-RB3AVNJK.css","/ascend-study/assets/summit-192.png","/ascend-study/assets/summit-512.png","/ascend-study/assets/avatar.svg","/ascend-study/assets/core.svg","/ascend-study/assets/mark.svg","/ascend-study/assets/orbit.svg","/ascend-study/apple-touch-icon.png","/ascend-study/manifest.webmanifest","/ascend-study/"];
+const VERSION='cfb972d889735b5b', BASE='/ascend-study/', SHELL=["/ascend-study/assets/app-MV3DJKA3.js","/ascend-study/assets/app-EFVNVKGP.css","/ascend-study/assets/summit-192.png","/ascend-study/assets/summit-512.png","/ascend-study/assets/avatar.svg","/ascend-study/assets/core.svg","/ascend-study/assets/mark.svg","/ascend-study/assets/orbit.svg","/ascend-study/apple-touch-icon.png","/ascend-study/manifest.webmanifest","/ascend-study/"];
 // build-ios.mjs prepends a content version and the list of public shell paths.
 // User data, invitation codes and API responses never enter the shell cache.
 // Cache Storage spans all projects on one GitHub Pages origin. Only prune
 // caches belonging to this deployment. Preserve the old root namespace.
 const prefix = BASE === '/' ? 'ascend-iphone-shell-' : 'ascend-iphone:' + BASE + ':'
 const current = prefix + VERSION
+// A browser may replace its service worker even if the learner chose Later.
+// Keep their chosen HTML separate from the most recently prepared shell.
+const selection = prefix + 'selected'
 const files = new Set(SHELL)
+function buildOf(html) {
+  return /<meta name="ascend-release" content="\d+\.\d+\.\d+\+([a-f0-9]{16})">/.exec(html)?.[1]
+}
+
+async function chosenBuild() {
+  const home = await caches.match(BASE, { cacheName: selection })
+  return home && buildOf(await home.text())
+}
+
+async function selectBuild() {
+  const cache = await caches.open(current)
+  const home = await cache.match(BASE)
+  if (!home || buildOf(await home.clone().text()) !== VERSION) throw Error('Inconsistent shell')
+  const paths = new Set((await cache.keys()).map((request) => new URL(request.url).pathname))
+  if (!SHELL.every((path) => paths.has(path))) throw Error('Incomplete shell')
+  await (await caches.open(selection)).put(BASE, home)
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -20,8 +40,7 @@ self.addEventListener('install', (event) => {
           redirect: 'error',
         })
         const html = await home.clone().text()
-        const id = /<meta name="ascend-release" content="\d+\.\d+\.\d+\+([a-f0-9]{16})">/.exec(html)?.[1]
-        if (!home.ok || id !== VERSION) throw Error('Inconsistent shell')
+        if (!home.ok || buildOf(html) !== VERSION) throw Error('Inconsistent shell')
         const assets = SHELL.filter((path) => path !== BASE)
         await cache.addAll(
           assets.map((path) => new Request(path, { credentials: 'omit', cache: 'reload' })),
@@ -38,13 +57,25 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'ascend-version') event.ports[0]?.postMessage(VERSION)
+  if (!event.data?.select || !event.source?.url?.startsWith(self.registration.scope)) return
+  if (event.data.select !== VERSION) return event.ports[0]?.postMessage(null)
+  event.waitUntil(
+    selectBuild().then(
+      () => event.ports[0]?.postMessage(VERSION),
+      () => event.ports[0]?.postMessage(null),
+    ),
+  )
 })
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
+      // Bootstrap installations and the migration from the pre-choice worker.
+      const previous = await chosenBuild()
+      if (!previous || !(await caches.has(prefix + previous))) await selectBuild()
       for (const key of await caches.keys()) {
-        if (key.startsWith(prefix) && key !== current) await caches.delete(key)
+        if (key.startsWith(prefix) && ![selection, current, prefix + previous].includes(key))
+          await caches.delete(key)
       }
       await self.clients.claim()
     })(),
@@ -60,29 +91,25 @@ self.addEventListener('fetch', (event) => {
     if (![BASE, BASE + 'index.html'].includes(url.pathname)) return
     event.respondWith(
       (async () => {
-        const cache = await caches.open(current)
-        const cached = await cache.match(BASE)
-        const target = url.searchParams.get('ascend-update')
-        if (cached && target === VERSION) return cached
-        const controller = new AbortController()
-        const timer = cached && setTimeout(() => controller.abort(), target ? 12000 : 3500)
-        try {
-          const response = await fetch(request, { signal: controller.signal, cache: 'no-store' })
-          if (response.ok) return response
-        } catch {
-        } finally {
-          if (timer) clearTimeout(timer)
-        }
-        return cached || Response.error()
+        // A query string alone never grants consent to switch builds.
+        const cached = await caches.match(BASE, { cacheName: selection })
+        return (
+          cached ||
+          (await caches.match(BASE, { cacheName: current })) ||
+          fetch(request, { cache: 'no-store' })
+        )
       })(),
     )
     return
   }
-  if (url.pathname === BASE || !files.has(url.pathname) || url.search) return
+  if (url.pathname === BASE || url.search) return
+  const asset = /^assets\/app-[A-Z0-9]+\.(js|css)$/.test(url.pathname.slice(BASE.length))
+  if (!files.has(url.pathname) && !asset) return
   event.respondWith(
     (async () => {
-      const cache = await caches.open(current)
-      return (await cache.match(url.pathname)) || fetch(request)
+      const selected = await chosenBuild()
+      const hit = selected && (await caches.match(url.pathname, { cacheName: prefix + selected }))
+      return hit || (await caches.match(url.pathname, { cacheName: current })) || fetch(request)
     })(),
   )
 })
