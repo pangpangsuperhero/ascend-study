@@ -1,4 +1,4 @@
-const VERSION='cfb972d889735b5b', BASE='/ascend-study/', SHELL=["/ascend-study/assets/app-MV3DJKA3.js","/ascend-study/assets/app-EFVNVKGP.css","/ascend-study/assets/summit-192.png","/ascend-study/assets/summit-512.png","/ascend-study/assets/avatar.svg","/ascend-study/assets/core.svg","/ascend-study/assets/mark.svg","/ascend-study/assets/orbit.svg","/ascend-study/apple-touch-icon.png","/ascend-study/manifest.webmanifest","/ascend-study/"];
+const VERSION='001c890fcd21819e', BASE='/ascend-study/', SHELL=["/ascend-study/assets/app-EUGWQBSV.js","/ascend-study/assets/app-6Q2FPTPA.css","/ascend-study/assets/summit-192.png","/ascend-study/assets/summit-512.png","/ascend-study/assets/avatar.svg","/ascend-study/assets/core.svg","/ascend-study/assets/mark.svg","/ascend-study/assets/orbit.svg","/ascend-study/apple-touch-icon.png","/ascend-study/manifest.webmanifest","/ascend-study/"];
 // build-ios.mjs prepends a content version and the list of public shell paths.
 // User data, invitation codes and API responses never enter the shell cache.
 // Cache Storage spans all projects on one GitHub Pages origin. Only prune
